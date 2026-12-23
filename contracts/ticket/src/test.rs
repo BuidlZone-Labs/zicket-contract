@@ -901,3 +901,143 @@ fn test_batch_mint_ticket_unauthorized_fails() {
     let result = client.try_batch_mint_ticket(&event_id, &organizer, &owner, &5);
     assert_eq!(result, Err(Err(soroban_sdk::InvokeError::Abort)));
 }
+
+// ── Emergency pause / circuit-breaker tests (issue #181) ──────────────────
+
+#[test]
+fn test_ticket_pause_and_unpause() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let payments_contract = Address::generate(&env);
+    client.initialize(&admin, &payments_contract);
+
+    assert!(!client.is_paused());
+    client.pause(&admin);
+    assert!(client.is_paused());
+    client.unpause(&admin);
+    assert!(!client.is_paused());
+}
+
+#[test]
+fn test_ticket_non_admin_cannot_pause() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let non_admin = Address::generate(&env);
+    client.initialize(&admin, &Address::generate(&env));
+
+    let res = client.try_pause(&non_admin);
+    assert_eq!(res.err(), Some(Ok(TicketError::Unauthorized)));
+}
+
+#[test]
+fn test_ticket_non_admin_cannot_unpause() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let non_admin = Address::generate(&env);
+    client.initialize(&admin, &Address::generate(&env));
+    client.pause(&admin);
+
+    let res = client.try_unpause(&non_admin);
+    assert_eq!(res.err(), Some(Ok(TicketError::Unauthorized)));
+}
+
+#[test]
+fn test_mint_ticket_reverts_while_paused() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let organizer = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let event_id = Symbol::new(&env, "evt1");
+
+    client.initialize(&admin, &Address::generate(&env));
+    client.pause(&admin);
+
+    let res = client.try_mint_ticket(&event_id, &organizer, &owner);
+    assert_eq!(res.err(), Some(Ok(TicketError::ContractPaused)));
+}
+
+#[test]
+fn test_batch_mint_ticket_reverts_while_paused() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let organizer = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let event_id = Symbol::new(&env, "evt1");
+
+    client.initialize(&admin, &Address::generate(&env));
+    client.pause(&admin);
+
+    let res = client.try_batch_mint_ticket(&event_id, &organizer, &owner, &2);
+    assert_eq!(res.err(), Some(Ok(TicketError::ContractPaused)));
+}
+
+#[test]
+fn test_transfer_ticket_reverts_while_paused() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let organizer = Address::generate(&env);
+
+    client.initialize(&admin, &Address::generate(&env));
+
+    // Mint a ticket before pausing
+    let ticket_id = client.mint_ticket(&Symbol::new(&env, "evt1"), &organizer, &owner).unwrap();
+
+    client.pause(&admin);
+
+    let res = client.try_transfer_ticket(&owner, &recipient, &ticket_id);
+    assert_eq!(res.err(), Some(Ok(TicketError::ContractPaused)));
+}
+
+#[test]
+fn test_mint_ticket_succeeds_after_unpause() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TicketContract, ());
+    let client = TicketContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let organizer = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let event_id = Symbol::new(&env, "evt1");
+
+    client.initialize(&admin, &Address::generate(&env));
+    client.pause(&admin);
+    client.unpause(&admin);
+
+    let ticket_id = client.mint_ticket(&event_id, &organizer, &owner).unwrap();
+    let ticket = client.get_ticket(&ticket_id);
+    assert_eq!(ticket.owner, owner);
+}

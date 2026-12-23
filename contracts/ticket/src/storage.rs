@@ -32,6 +32,7 @@ pub enum DataKey {
     EventTicketIndex(Symbol, u64),
     EventTicketsCount(Symbol),
     AttendanceCredential(u64),
+    IsPaused,
 }
 
 pub fn get_ticket(env: &Env, ticket_id: u64) -> Result<Ticket, TicketError> {
@@ -374,4 +375,20 @@ pub fn set_admin(env: &Env, admin: &Address) {
     env.storage()
         .persistent()
         .extend_ttl(&DataKey::Admin, TTL_THRESHOLD, TTL_BUMP);
+}
+
+pub fn is_paused(env: &Env) -> bool {
+    env.storage()
+        .persistent()
+        .get(&DataKey::IsPaused)
+        .unwrap_or(false)
+}
+
+pub fn set_paused(env: &Env, paused: bool) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::IsPaused, &paused);
+    env.storage()
+        .persistent()
+        .extend_ttl(&DataKey::IsPaused, TTL_THRESHOLD, TTL_BUMP);
 }

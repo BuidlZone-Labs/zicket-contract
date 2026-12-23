@@ -44,6 +44,7 @@ pub enum DataKey {
     ZkVerificationConfig(Symbol),
     EventAttendeeIndex(Symbol, u64),
     EventAttendeesCount(Symbol),
+    IsPaused,
 }
 pub fn event_exists(env: &Env, event_id: &Symbol) -> bool {
     env.storage()
@@ -613,4 +614,20 @@ pub fn set_zk_verification_config(env: &Env, event_id: &Symbol, config: &ZkVerif
     env.storage()
         .persistent()
         .extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+}
+
+pub fn is_paused(env: &Env) -> bool {
+    env.storage()
+        .persistent()
+        .get(&DataKey::IsPaused)
+        .unwrap_or(false)
+}
+
+pub fn set_paused(env: &Env, paused: bool) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::IsPaused, &paused);
+    env.storage()
+        .persistent()
+        .extend_ttl(&DataKey::IsPaused, TTL_THRESHOLD, TTL_BUMP);
 }
