@@ -812,6 +812,7 @@ impl EventContract {
         _email_hash: Option<BytesN<32>>,
     ) -> Result<(), EventError> {
         attendee.require_auth();
+        require_not_paused(&env)?;
 
         let mut event = storage::get_event(&env, &event_id)?;
 
@@ -953,6 +954,7 @@ impl EventContract {
         _email_hash: Option<BytesN<32>>,
     ) -> Result<(), EventError> {
         attendee.require_auth();
+        require_not_paused(&env)?;
 
         if count == 0 || count > 100 {
             return Err(EventError::InvalidInput);
@@ -1544,6 +1546,33 @@ impl EventContract {
 
         Ok(())
     }
+
+    /// Returns whether the contract is currently paused.
+    pub fn is_paused(env: Env) -> bool {
+        storage::is_paused(&env)
+    }
+
+    /// Pause the contract. Only the stored admin may call this.
+    pub fn pause(env: Env, admin: Address) -> Result<(), EventError> {
+        admin.require_auth();
+        let stored_admin = storage::get_admin(&env)?;
+        if admin != stored_admin {
+            return Err(EventError::Unauthorized);
+        }
+        storage::set_paused(&env, true);
+        Ok(())
+    }
+
+    /// Unpause the contract. Only the stored admin may call this.
+    pub fn unpause(env: Env, admin: Address) -> Result<(), EventError> {
+        admin.require_auth();
+        let stored_admin = storage::get_admin(&env)?;
+        if admin != stored_admin {
+            return Err(EventError::Unauthorized);
+        }
+        storage::set_paused(&env, false);
+        Ok(())
+    }
 }
 
 /// The cross-contract registration paths (`register_for_event`,
@@ -1552,8 +1581,14 @@ impl EventContract {
 /// commitment) that is not available here. Reject those events up front, before
 /// any registration, ticket, or payment state is mutated, rather than silently
 /// storing the raw attendee under Standard.
-fn require_settleable_privacy(env: &Env, event_id: &Symbol) -> Result<(), EventError> {
-    match storage::get_event_privacy(env, event_id) {
+fn require_not_paused(env: &Env) -> Result<(), EventError> {
+    if storage::is_paused(env) {
+        return Err(EventError::ContractPaused);
+    }
+    Ok(())
+}
+
+fn require_settleable_privacy(env: &Env, event_id: &Symbol) -> Result<(), EventError> {    match storage::get_event_privacy(env, event_id) {
         PrivacyLevel::Standard => Ok(()),
         PrivacyLevel::Private | PrivacyLevel::Anonymous => {
             Err(EventError::PaymentPrivacyUnsupported)

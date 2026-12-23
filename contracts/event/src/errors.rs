@@ -93,4 +93,5 @@ pub enum EventError {
     AnonymousNullifierReused = 227,
     AnonymousClaimVerifierAlreadyConfigured = 228,
     AnonymousProofExpiryTooFar = 229,
+    ContractPaused = 101, // CommonErrorCode::ContractPaused
 }

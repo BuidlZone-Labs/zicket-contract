@@ -26,6 +26,7 @@ impl TicketContract {
         organizer: Address,
         owner: Address,
     ) -> Result<u64, TicketError> {
+        require_not_paused(&env)?;
         if let Ok(event_contract) = storage::get_event_contract(&env) {
             event_contract.require_auth();
         } else if let Ok(payments_contract) = storage::get_payments_contract(&env) {
@@ -80,6 +81,7 @@ impl TicketContract {
         owner: Address,
         count: u32,
     ) -> Result<soroban_sdk::Vec<u64>, TicketError> {
+        require_not_paused(&env)?;
         if count == 0 || count > MAX_BATCH_TICKET_MINT {
             return Err(TicketError::InvalidInput);
         }
@@ -138,6 +140,7 @@ impl TicketContract {
         to: Address,
         ticket_id: u64,
     ) -> Result<(), TicketError> {
+        require_not_paused(&env)?;
         from.require_auth();
 
         if from == to {
@@ -435,7 +438,33 @@ impl TicketContract {
     pub fn contract_version(env: Env) -> u32 {
         storage::get_contract_version(&env)
     }
-    /// Migrate contract storage to the next version.
+
+    /// Returns whether the contract is currently paused.
+    pub fn is_paused(env: Env) -> bool {
+        storage::is_paused(&env)
+    }
+
+    /// Pause the contract. Only the stored admin may call this.
+    pub fn pause(env: Env, admin: Address) -> Result<(), TicketError> {
+        admin.require_auth();
+        let stored_admin = storage::get_admin(&env)?;
+        if admin != stored_admin {
+            return Err(TicketError::Unauthorized);
+        }
+        storage::set_paused(&env, true);
+        Ok(())
+    }
+
+    /// Unpause the contract. Only the stored admin may call this.
+    pub fn unpause(env: Env, admin: Address) -> Result<(), TicketError> {
+        admin.require_auth();
+        let stored_admin = storage::get_admin(&env)?;
+        if admin != stored_admin {
+            return Err(TicketError::Unauthorized);
+        }
+        storage::set_paused(&env, false);
+        Ok(())
+    }    /// Migrate contract storage to the next version.
     ///
     /// Only the stored admin (set via `set_payments_contract`) may call this;
     /// any other caller is rejected with `TicketError::Unauthorized`.
@@ -487,4 +516,11 @@ fn write_next_ticket_id(env: &Env, next_id: u64) {
     env.storage()
         .persistent()
         .extend_ttl(&key, storage::TTL_THRESHOLD, storage::TTL_BUMP);
+}
+
+fn require_not_paused(env: &Env) -> Result<(), TicketError> {
+    if storage::is_paused(env) {
+        return Err(TicketError::ContractPaused);
+    }
+    Ok(())
 }

@@ -37,4 +37,5 @@ pub enum TicketError {
     RecoveryKeyNotFound = 3,       // CommonErrorCode::NotFound
     InvalidRecoverySignature = 24, // CommonErrorCode::InvalidInput
     TicketNotUsed = 405,
+    ContractPaused = 101, // CommonErrorCode::ContractPaused
 }

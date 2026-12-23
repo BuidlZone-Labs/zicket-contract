@@ -1515,3 +1515,143 @@ fn test_withdraw_revenue_blocked_while_postponed() {
     let res = client.try_withdraw_revenue(&organizer, &event_id);
     assert_eq!(res.err(), Some(Ok(EventError::InvalidStatusTransition)));
 }
+
+// ── Emergency pause / circuit-breaker tests (issue #181) ──────────────────
+
+fn setup_free_active_event(env: &Env, client: &EventContractClient, organizer: &Address) -> Symbol {
+    let event_id = Symbol::new(env, "free_ev01");
+    let params = CreateEventParams {
+        organizer: organizer.clone(),
+        payout_token: test_payout_token(env),
+        event_id: event_id.clone(),
+        name: soroban_sdk::String::from_str(env, "Free Event"),
+        description: soroban_sdk::String::from_str(env, "desc"),
+        venue: soroban_sdk::String::from_str(env, "Online"),
+        event_date: env.ledger().timestamp() + 86_401,
+        initial_tiers: soroban_sdk::vec![
+            env,
+            TicketTierParams {
+                name: soroban_sdk::String::from_str(env, "Free"),
+                price: 0,
+                capacity: 500,
+            },
+        ],
+        allow_anonymous: false,
+        requires_verification: false,
+        privacy_level: PrivacyLevel::Standard,
+        max_tickets_per_user: 0,
+        event_start_ledger: 0,
+        event_end_ledger: 1000,
+        withdrawal_delay_ledgers: 17280,
+        revenue_splits: soroban_sdk::Vec::new(env),
+        resale_royalty_bps: 0,
+        max_resale_price: None,
+        allow_free_ticket_transfer: false,
+    };
+    client.create_event(&params);
+    client.update_event_status(organizer, &event_id, &EventStatus::Active);
+    event_id
+}
+
+#[test]
+fn test_pause_and_unpause() {
+    let env = setup_env();
+    let contract_id = env.register(EventContract, ());
+    let client = EventContractClient::new(&env, &contract_id);
+    let organizer = Address::generate(&env);
+
+    let (_, _, _) = setup_registration_contracts(&env, &client, &organizer);
+
+    assert!(!client.is_paused());
+    client.pause(&organizer);
+    assert!(client.is_paused());
+    client.unpause(&organizer);
+    assert!(!client.is_paused());
+}
+
+#[test]
+fn test_non_admin_cannot_pause() {
+    let env = setup_env();
+    let contract_id = env.register(EventContract, ());
+    let client = EventContractClient::new(&env, &contract_id);
+    let organizer = Address::generate(&env);
+    let non_admin = Address::generate(&env);
+
+    setup_registration_contracts(&env, &client, &organizer);
+
+    let res = client.try_pause(&non_admin);
+    assert_eq!(res.err(), Some(Ok(EventError::Unauthorized)));
+}
+
+#[test]
+fn test_non_admin_cannot_unpause() {
+    let env = setup_env();
+    let contract_id = env.register(EventContract, ());
+    let client = EventContractClient::new(&env, &contract_id);
+    let organizer = Address::generate(&env);
+    let non_admin = Address::generate(&env);
+
+    setup_registration_contracts(&env, &client, &organizer);
+    client.pause(&organizer);
+
+    let res = client.try_unpause(&non_admin);
+    assert_eq!(res.err(), Some(Ok(EventError::Unauthorized)));
+}
+
+#[test]
+fn test_register_for_event_reverts_while_paused() {
+    let env = setup_env();
+    let contract_id = env.register(EventContract, ());
+    let client = EventContractClient::new(&env, &contract_id);
+    let organizer = Address::generate(&env);
+    let attendee = Address::generate(&env);
+
+    let (_, token, _) = setup_registration_contracts(&env, &client, &organizer);
+    let event_id = setup_event_with_payout_token(&env, &client, &organizer, &token);
+    client.update_event_status(&organizer, &event_id, &EventStatus::Active);
+
+    client.pause(&organizer);
+
+    let res = client.try_register_for_event(&0u64, &attendee, &event_id, &0u32, &false, &None);
+    assert_eq!(res.err(), Some(Ok(EventError::ContractPaused)));
+}
+
+#[test]
+fn test_register_for_event_succeeds_after_unpause() {
+    let env = setup_env();
+    let contract_id = env.register(EventContract, ());
+    let client = EventContractClient::new(&env, &contract_id);
+    let organizer = Address::generate(&env);
+    let attendee = Address::generate(&env);
+
+    let (_, token, token_admin) = setup_registration_contracts(&env, &client, &organizer);
+    fund_attendee(&env, &token_admin, &token, &attendee, 100_000_000);
+    let event_id = setup_event_with_payout_token(&env, &client, &organizer, &token);
+    client.update_event_status(&organizer, &event_id, &EventStatus::Active);
+
+    client.pause(&organizer);
+    client.unpause(&organizer);
+
+    client.register_for_event(&1, &attendee, &event_id, &0, &false, &None);
+    assert!(client.is_registered(&event_id, &attendee).unwrap());
+}
+
+#[test]
+fn test_batch_register_for_event_reverts_while_paused() {
+    let env = setup_env();
+    let contract_id = env.register(EventContract, ());
+    let client = EventContractClient::new(&env, &contract_id);
+    let organizer = Address::generate(&env);
+    let attendee = Address::generate(&env);
+
+    let (_, token, _) = setup_registration_contracts(&env, &client, &organizer);
+    let event_id = setup_event_with_payout_token(&env, &client, &organizer, &token);
+    client.update_event_status(&organizer, &event_id, &EventStatus::Active);
+
+    client.pause(&organizer);
+
+    let res = client.try_batch_register_for_event(
+        &0u64, &attendee, &event_id, &0u32, &1u32, &false, &None,
+    );
+    assert_eq!(res.err(), Some(Ok(EventError::ContractPaused)));
+}
